@@ -16,9 +16,9 @@ kernel questions are deferred until the prototype proves out.
 | P0.2 drivers | Userspace, except interrupt routing and timer. |
 | P0.3 capability TTL | Short default TTL for camera, mic and model-context caps; explicit revoke for the rest. |
 | P2.2 graph store | Objects, edges, metadata and vectors in one transactional embedded DB (SQLite). Vector search is a linear scan (~280ms at 400k passages on M-series); add sqlite-vec or HNSW past ~1M passages. |
-| P3.1 NRM policy | Strict priority tiers plus aging so Background cannot starve. (`crates/core-ai/src/nrm.rs`) |
+| P3.1 NRM policy | Strict priority tiers plus aging so Background cannot starve. (`src/ai/nrm.cpp`) |
 | P3.3 planner | <0.7 keyword fallback; >=0.7 execute read-only; any write needs an explicit flag (`--save`). |
-| S.1 egress | Deny by default; per-destination allowlist; model-context always asks and has a byte budget (default 0). (`crates/core-ai/src/egress.rs`) |
+| S.1 egress | Deny by default; per-destination allowlist; model-context always asks and has a byte budget (default 0). (`src/ai/egress.cpp`) |
 | BS.2 hardware | Apple Silicon Mac for the prototype; RK3588 for the first bare-metal target. |
 | BT.1 build | Cargo workspace for the prototype; Bazel only when a multi-language kernel build exists. |
 

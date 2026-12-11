@@ -5,7 +5,7 @@
 This repository holds two things:
 
 - **The blueprint** ([`specs/`](specs/)): the architecture of a complete operating system in seven planes, from a capability microkernel up to the app runtime. Every spec is tagged by feasibility, from "buildable today" to "research".
-- **A working prototype** ([`crates/`](crates/)): a Rust workspace that runs today as a layer on top of macOS. It implements the data plane, the AI core, the device mesh, the app runtime, a system AI daemon (`axion`) and an AI activity monitor.
+- **A working prototype** ([`src/`](src/)): a C++20 program that runs today as a layer on top of macOS. It implements the data plane, the AI core, the device mesh, the app runtime, a system AI daemon (`axion`) and an AI activity monitor.
 
 > **Status:** personal prototype, v0.1. macOS on Apple Silicon is the tested platform. Most of it also runs on Linux, but parts of the Linux path are untested. Windows is not supported yet.
 
@@ -70,7 +70,7 @@ The plan for the kernel (decision P0.1): Linux first, later seL4 with Linux in a
 
 ### What the prototype implements
 
-The prototype has no kernel of its own. It runs on a host OS, and the `platform` crate stands in for P0 and P1: it is the only code that touches the host. Moving Axiom to another kernel means rewriting that one crate.
+The prototype has no kernel of its own. It runs on a host OS, and the `platform` module stands in for P0 and P1: it is the only code that touches the host. Moving Axiom to another kernel means rewriting that one module.
 
 ```
   axiom CLI / TUI          sandboxed apps              other AI tools
@@ -96,15 +96,15 @@ The prototype has no kernel of its own. It runs on a host OS, and the `platform`
 
 When `axion` is not running, each Axiom process runs its own NRM in-process with the same backend.
 
-| Crate | Plane | Responsibility |
+| Module | Plane | Responsibility |
 |---|---|---|
-| [`platform`](crates/platform) | P0/P1 stand-in | All host access: files, clock, HTTP client and server, TCP and unix sockets, randomness, sandboxed processes, launchd services, clipboard, text-to-speech, per-process accounting |
-| [`core-data`](crates/core-data) | P2 | Blake3 + FastCDC content-addressed objects, graph edges (tags, names, projects, provenance), passage vectors, FTS5 keyword index, replicated deletions (tombstones), copy-on-write snapshots; all in one SQLite file |
-| [`core-ai`](crates/core-ai) | P3 | `NpuBackend` trait and `LocalBackend`; the NRM (priority tiers, aging, chunk-level preemption); planner; summarizer; egress firewall |
-| [`mesh`](crates/mesh) | P4 | Noise NNpsk0 pairing, two-device sync, relay, address failover, resource broker, `RemoteBackend` for offloading inference |
-| [`shell`](crates/shell) | P5/P6 | The `Axiom` facade, the `axiom` CLI and TUI, the app broker (OS sandbox, wasm runtime, signing), `axion` and the AI activity monitor |
-| [`engine`](crates/engine) | P3 | llama.cpp in-process (Metal): an `NpuBackend` that batches generations, keeps paused ones in memory, and loads models on demand |
-| [`app-sdk`](crates/app-sdk) | P6 | The `axiom-app` crate for app authors, native and wasm32 |
+| [`platform`](src/platform) | P0/P1 stand-in | All host access: files, clock, HTTP client and server, TCP and unix sockets, randomness, sandboxed processes, launchd services, clipboard, text-to-speech, per-process accounting |
+| [`data`](src/data) | P2 | Blake3 + FastCDC content-addressed objects, graph edges (tags, names, projects, provenance), passage vectors, FTS5 keyword index, replicated deletions (tombstones), copy-on-write snapshots; all in one SQLite file |
+| [`ai`](src/ai) | P3 | `NpuBackend` interface and `LocalBackend`; the NRM (priority tiers, aging, chunk-level preemption); planner; summarizer; egress firewall |
+| [`mesh`](src/mesh) | P4 | Noise NNpsk0 pairing, two-device sync, relay, address failover, resource broker, `RemoteBackend` for offloading inference |
+| [`shell`](src/shell) | P5/P6 | The `Axiom` facade, the `axiom` CLI and TUI, the app broker (OS sandbox, wasm runtime, signing), `axion` and the AI activity monitor |
+| [`engine`](src/engine) | P3 | llama.cpp in-process (Metal): an `NpuBackend` that batches generations, keeps paused ones in memory, and loads models on demand |
+| [`sdk`](sdk) | P6 | `axiom_app.hpp`, a header-only C++ SDK for app authors, native and wasm32 |
 
 ### How the pieces work
 
@@ -135,7 +135,7 @@ When `axion` is not running, each Axiom process runs its own NRM in-process with
 ### Requirements
 
 - **macOS on Apple Silicon** is the tested platform. Linux runs the core, but its app sandbox (bubblewrap) is untested. `axiom daemon install` and `axiom monitor` are macOS-only.
-- **A recent stable Rust.** Edition 2024 needs 1.85 or newer; development uses 1.98.
+- **A C++20 compiler and CMake 3.24+.** Development uses Apple clang 21 and CMake 3.30. `brew install cmake libsodium`. The first configure downloads the other dependencies (llama.cpp, wasmtime, nlohmann/json, CLI11, FTXUI, BLAKE3, QR-Code-generator); SQLite and libcurl come with macOS.
 - **Optional: Ollama**, or any OpenAI-compatible server, for real models. Without one, Axiom runs fully offline with lexical embeddings and extractive summaries.
 
 ### Install from the .dmg (macOS)
@@ -158,11 +158,12 @@ The `.dmg` is ad-hoc signed, which is enough on the Mac that built it. Other Mac
 ### Build and test
 
 ```sh
-cargo build --release      # builds target/release/axiom and target/release/axion
-cargo test                 # gate tests
+cmake -S . -B build                         # first run downloads dependencies
+cmake --build build -j                      # builds build/bin/axiom and build/bin/axion
+ctest --test-dir build --output-on-failure  # gate tests
 ```
 
-Put `target/release` on your `PATH`, or prefix commands with `cargo run --release --`. Data lives in `~/.axiom` unless `AXIOM_HOME` says otherwise.
+Put `build/bin` on your `PATH`. Data lives in `~/.axiom` unless `AXIOM_HOME` says otherwise.
 
 ### First run
 
@@ -207,7 +208,7 @@ axion
   - After `AXIOM_ENGINE_IDLE` seconds idle (default 120), its contexts are freed but the model stays mapped. The next answer costs 0.1 s more.
   - After `AXIOM_ENGINE_UNLOAD` seconds (default 900), or as soon as macOS reports memory pressure, the model goes too. Its file stays in the OS cache, so reloading costs about 0.7 s more. An idle `axion` uses about 8 MB and no GPU.
 - **Startup:** the first start compiles Metal shaders (about 10 s); later starts take about 2.5 s.
-- **Building without it:** `cargo build --release --no-default-features -p axiom-shell`.
+- **Building without it:** `cmake -S . -B build -DAXIOM_ENGINE=OFF`.
 
 ## Command reference
 
@@ -349,10 +350,10 @@ Results on an Apple M1 (8 GB) with `qwen2.5:3b-instruct` and `nomic-embed-text`,
 With no load, an interactive request takes about 20 ms (embed) and 100–150 ms (generate).
 
 What this shows:
-- **Embeddings.** A search query waits for at most one 16-text chunk instead of a whole 128-text batch. `EMBED_CHUNK` in `crates/core-ai/src/nrm.rs` trades latency against throughput.
+- **Embeddings.** A search query waits for at most one 16-text chunk instead of a whole 128-text batch. `EMBED_CHUNK` in `src/ai/ai.hpp` trades latency against throughput.
 - **Generation.** A reply waits for at most one 8-token slice of the background answers, so its p95 drops from over 10 s to about 0.55 s. Most of the background loss is the interactive work itself: through axion about 43 replies got answered, against 6 direct. This test sends one interactive request per second, far more than real use.
 - **Batching.** With the built-in engine, a question joins the running answers in one llama.cpp batch instead of taking turns. Its p95 (293 ms) is close to the no-load time (180 ms), and the background finishes 74% more work than Ollama serving the same clients one at a time, because one decode step serves every running answer. "Direct" is batched here too, because the engine itself batches; the comparison that matters is against the Ollama rows.
-- **Slices on the engine vs on Ollama.** The two score about the same here, because these prompts are short, so re-reading one after an interruption is cheap. The engine keeps paused answers in memory, so its resume cost does not grow with the prompt: with a 600-token prompt, a resumed slice started in under half the time of the first one (`crates/engine/tests/model.rs`). What it adds is no model server to run, and a resume cost that does not depend on prompt length.
+- **Slices on the engine vs on Ollama.** The two score about the same here, because these prompts are short, so re-reading one after an interruption is cheap. The engine keeps paused answers in memory, so its resume cost does not grow with the prompt: with a 600-token prompt, a resumed slice started in under half the time of the first one (`tests/engine_model.cpp`). What it adds is no model server to run, and a resume cost that does not depend on prompt length.
 - **Preemption policy.** Pausing by cancelling the stream gave a slightly lower p95 (618 ms) but cost 75% of background throughput, because Ollama takes 0.4–1.3 s to cancel. Slices end cleanly instead.
 
 **Check the no-load row first.** The numbers depend heavily on free memory. On the same Mac with 10 GB of swap in use, every phase got several times slower, the no-load baseline included. Small embedding chunks suffered most, because each one paged the model back in. If the no-load row is slower than usual, the machine is short of memory and the comparison is not meaningful.
@@ -408,15 +409,18 @@ Use `"wasm": "app.wasm"` instead of `cmd` for a WebAssembly app.
 
 **Native apps** run under `sandbox-exec` on macOS or `bwrap` on Linux. They get no network, no writes, and no reads of `$AXIOM_HOME`, which also keeps them away from the daemon socket. On any other host, native apps refuse to run.
 
-**Wasm apps** run in-process on wasmi, with a fuel budget (about 2 s of CPU) and a 256 MiB memory cap, on any host.
+**Wasm apps** run in-process on wasmtime, with a fuel budget (500M units, about a second of CPU) and a 256 MiB memory cap, on any host.
 
-**Protocol.** Apps talk to the broker in JSON lines: `{"id":1,"call":"search","args":{"q":"revenue"}}` is answered with `{"id":1,"ok":...}` or `{"id":1,"error":"..."}`. The calls are `search`, `tag`, `generate`, `fetch` and `log`. The [`axiom-app`](crates/app-sdk) crate wraps this for Rust:
+**Protocol.** Apps talk to the broker in JSON lines: `{"id":1,"call":"search","args":{"q":"revenue"}}` is answered with `{"id":1,"ok":...}` or `{"id":1,"error":"..."}`. The calls are `search`, `tag`, `generate`, `fetch` and `log`. The header [`sdk/axiom_app.hpp`](sdk/axiom_app.hpp) wraps this for C++ (example: [`sdk/examples/hello.cpp`](sdk/examples/hello.cpp)):
 
-```rust
-fn main() {
-    match axiom_app::search("revenue") {
-        Ok(hits) => axiom_app::log(&format!("{} hits", hits.as_array().map_or(0, |h| h.len()))),
-        Err(e) => axiom_app::log(&format!("search refused: {e}")),
+```cpp
+#include "axiom_app.hpp"
+
+int main() {
+    try {
+        axiom::log(std::to_string(axiom::search("revenue").size()) + " hits");
+    } catch (const std::exception& e) {
+        axiom::log(std::string("search refused: ") + e.what());
     }
 }
 ```
@@ -491,26 +495,27 @@ The full threat model is in [`specs/security/`](specs/security/).
 
 These keep the layer portable to another kernel:
 
-1. All OS access goes through the `platform` crate. Other crates never touch `std::fs`, `std::process` or sockets.
+1. All OS access goes through the `platform` module. Other modules never touch `std::filesystem`, processes or sockets.
 2. Sockets, randomness and sandboxed processes also live in `platform`.
-3. Inference goes through the `NpuBackend` trait. A vendor NPU backend implements it (see [`specs/build/hardware-support.md`](specs/build/hardware-support.md)).
+3. Inference goes through the `NpuBackend` interface. A vendor NPU backend implements it (see [`specs/build/hardware-support.md`](specs/build/hardware-support.md)).
 4. Egress goes only through `Egress::send`, and its audit log lives in its own database.
 5. Decisions on the open design questions are recorded in [`specs/open/open-questions.md`](specs/open/open-questions.md), in the "Decisions" section.
 
 ## Testing
 
-`cargo test` runs these gate tests. The `shell` tests need macOS for the sandbox and the IOKit registry.
+`ctest --test-dir build --output-on-failure` runs these gate tests (each is one executable in `build/bin/test_*`). The apps and monitor tests need macOS for the sandbox and the IOKit registry.
 
 | Test | Covers |
 |---|---|
-| `shell/tests/gate.rs` | End to end: import, planner, hybrid search, egress firewall, NRM priority, aging and preemption |
-| `shell/tests/apps.rs` | Sandbox escapes (writes, reads, network, the daemon socket), grants, scoped and expiring capabilities, revocation, wasm apps, signing |
-| `shell/tests/daemon.rs` | Priority across processes, per-tier queue waits, per-client accounting, API keys, embeddings, chat, streaming, malformed requests, revocation |
-| `engine/tests/model.rs` | With `AXIOM_ENGINE_MODEL` set: answers built from slices, a paused answer surviving other work, a resume that skips re-reading the prompt, reloading after an idle unload, and a quick answer joining three running ones in one batch, a 3,000-token prompt, and batched embeddings matching single ones |
-| `shell/tests/bench.rs` | Against a one-slot model server, interactive p95 through `axion` is at least twice as low as direct, while background work still progresses |
-| `shell/tests/monitor.rs` | A process holding a model shows up with its counters |
-| `mesh/tests/sync.rs` | Merges in any order, tombstones, tampered objects, dimension mismatch, relay failover, offload |
-| unit tests | NRM preemption, resume and cancel; planner refinement; GGUF and model detection; IOKit parsing; SDK reply handling |
+| `tests/gate.cpp` | End to end: import, planner, hybrid search, egress firewall, NRM priority, aging and preemption |
+| `tests/apps.cpp` | Sandbox escapes (writes, reads, network, the daemon socket), grants, scoped and expiring capabilities, revocation, wasm apps, signing |
+| `tests/daemon.cpp` | Priority across processes, per-tier queue waits, per-client accounting, API keys, embeddings, chat, streaming, malformed requests, revocation |
+| `tests/engine_model.cpp` | With `AXIOM_ENGINE_MODEL` / `AXIOM_ENGINE_EMBED` set: answers built from slices, a paused answer surviving other work, a resume that skips re-reading the prompt, reloading after an idle unload, and a quick answer joining three running ones in one batch, a 3,000-token prompt, and batched embeddings matching single ones |
+| `tests/bench.cpp` | Against a one-slot model server, interactive p95 through `axion` is at least twice as low as direct, while background work still progresses |
+| `tests/monitor.cpp` | A process holding a model shows up with its counters |
+| `tests/mesh.cpp` | Merges in any order, tombstones, tampered objects, dimension mismatch, relay failover, offload |
+| `tests/nrm.cpp` | NRM preemption, slices, prefill steps, resume and cancel |
+| `tests/units.cpp` | Planner refinement, engine load plans, GGUF and model detection, IOKit and vm_stat parsing, SDK reply handling, BLAKE2s vectors |
 
 ## Status and roadmap
 
@@ -522,7 +527,7 @@ These keep the layer portable to another kernel:
 | P3 AI core | NRM with sliced, preemptible generation; built-in llama.cpp engine with batching and on-demand loading; planner; summarizer; egress firewall; `axion` with token streaming and scheduling accounting; AI activity monitor; `axiom bench` |
 | P4 mesh | Pairing, sync, relay, failover, session roaming, resource broker |
 | P5 session | CLI, TUI, briefing |
-| P6 runtime | Capability broker, native and wasm apps, Rust SDK, signing |
+| P6 runtime | Capability broker, native and wasm apps, C++ SDK, signing |
 
 **Not built:**
 - The kernel and drivers (P0/P1, deferred by decision)
@@ -547,7 +552,7 @@ These keep the layer portable to another kernel:
 
 **Next steps:**
 1. **Notarize.** The `.dmg` exists (`packaging/macos/build-dmg.sh`); shipping it to other Macs needs a Developer ID and notarization, which the script already supports.
-2. **Windows.** Port the `platform` crate and ship an `.exe` installer.
+2. **Windows.** Port the `platform` module and ship an `.exe` installer.
 3. **Reach more AI apps.**
    - Serve the Ollama and LM Studio ports, identifying each caller by its process.
    - Add a Network Extension that makes the egress firewall system-wide for cloud AI apps.
@@ -557,19 +562,21 @@ These keep the layer portable to another kernel:
 
 ```
 .
-├── Cargo.toml              workspace
+├── CMakeLists.txt          build, dependencies and tests
 ├── README.md               this file
-├── CLAUDE.md               working notes for coding agents: run commands, rules, crate map
+├── CLAUDE.md               working notes for coding agents: run commands, rules, module map
 ├── packaging/macos/        build-dmg.sh, the app's Info.plist and its first-launch setup
 ├── axiom-blueprint.html    visual overview of the blueprint (open in a browser)
-├── crates/
-│   ├── platform/           host OS access; the only crate that touches the OS
-│   ├── core-data/          P2: object store, graph, vectors, snapshots
-│   ├── core-ai/            P3: NRM, planner, summarizer, egress firewall
-│   ├── mesh/               P4: device mesh and resource broker
+├── src/
+│   ├── util/               shared helpers: errors, JSON lookups, channels, SQLite wrapper
+│   ├── platform/           host OS access; the only module that touches the OS
+│   ├── data/               P2: object store, graph, vectors, snapshots
+│   ├── ai/                 P3: NRM, planner, summarizer, egress firewall
+│   ├── mesh/               P4: device mesh, Noise channel and resource broker
 │   ├── shell/              P5/P6: CLI, TUI, apps, axion, AI monitor
-│   ├── engine/             P3: llama.cpp in-process (Metal)
-│   └── app-sdk/            P6: SDK for app authors
+│   └── engine/             P3: llama.cpp in-process (Metal)
+├── sdk/                    P6: header-only SDK for app authors, and an example app
+├── tests/                  gate tests
 └── specs/                  the blueprint
     ├── MASTER.md           index and cross-references; start here
     ├── planes/             P0 to P6
