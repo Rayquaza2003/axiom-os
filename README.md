@@ -140,18 +140,29 @@ When `axion` is not running, each Axiom process runs its own NRM in-process with
 
 ### Install from the .dmg (macOS)
 
-```sh
-./packaging/macos/build-dmg.sh     # writes dist/Axiom-<version>.dmg
-```
+**Download:** [Axiom-0.1.0.dmg](https://github.com/Rayquaza2003/axiom-os/releases/download/v0.1.0/Axiom-0.1.0.dmg) from the [v0.1.0 release](https://github.com/Rayquaza2003/axiom-os/releases/tag/v0.1.0).
+
+The release build needs an **Apple Silicon Mac** (arm64) running **macOS 27 or later**. On an older macOS, build from source (below).
 
 1. Open the `.dmg` and drag `Axiom.app` to Applications.
-2. Open it once. Opening it:
+2. The release build is ad-hoc signed, not notarized, so macOS blocks its first launch. Allow it in one of two ways:
+   - open Axiom once, then go to **System Settings → Privacy & Security** and click **Open Anyway**; or
+   - run `xattr -dr com.apple.quarantine /Applications/Axiom.app`.
+
+   SHA-256 of `Axiom-0.1.0.dmg`: `a9462facd455e0fe88750a2134489ee81512524b9b8a60a53ccf3ebf4d2bf453`
+3. Open it once. Opening it:
    - registers `axion` to start at login, running from inside the app;
    - links the `axiom` command to `~/.local/bin/axiom`;
    - uses `qwen2.5:3b-instruct` and `nomic-embed-text` if Ollama has already downloaded them. Set `AXIOM_ENGINE_MODEL` / `AXIOM_ENGINE_EMBED` before opening to choose others.
-3. A dialog confirms what was set up. Opening it again redoes setup.
+4. A dialog confirms what was set up. Opening it again redoes setup.
 
 To remove it, run `axiom daemon uninstall`, then delete the app and `~/.local/bin/axiom`.
+
+To build the `.dmg` yourself:
+
+```sh
+./packaging/macos/build-dmg.sh     # writes dist/Axiom-<version>.dmg
+```
 
 The `.dmg` is ad-hoc signed, which is enough on the Mac that built it. Other Macs refuse an app that is not notarized. To ship it, set `AXIOM_SIGN_ID` (a "Developer ID Application" identity, from the Apple Developer Program) and `AXIOM_NOTARY_PROFILE` (a `xcrun notarytool store-credentials` profile). The same script then signs with the hardened runtime, notarizes and staples.
 
