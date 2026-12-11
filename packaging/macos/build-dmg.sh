@@ -4,11 +4,12 @@
 # Application" identity, and AXIOM_NOTARY_PROFILE to a `xcrun notarytool store-credentials` profile.
 set -eu
 cd "$(dirname "$0")/../.."
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/shell/Cargo.toml | head -1)
+version=$(sed -n 's/^project(axiom VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)
 app=dist/Axiom.app
-cargo build --release -p axiom-shell
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake --build build -j --target axiom axion
 rm -rf dist && mkdir -p "$app/Contents/MacOS"
-cp target/release/axiom target/release/axion "$app/Contents/MacOS/"
+cp build/bin/axiom build/bin/axion "$app/Contents/MacOS/"
 cp packaging/macos/setup.sh "$app/Contents/MacOS/setup"
 chmod +x "$app/Contents/MacOS/setup"
 sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
