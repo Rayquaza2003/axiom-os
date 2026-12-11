@@ -107,6 +107,31 @@ static void daemon_cmd(const std::string& action, const std::optional<std::strin
         for (auto& [k, _] : env) keys.push_back(k);
         std::cout << std::format("installed {} (starts at login, restarts if it stops)\nsettings copied: {}\n", plist.string(),
                                  keys.empty() ? "none (defaults)" : join(keys, ", "));
+        // launchd reports success even when the program cannot run, so wait for axion to answer
+        for (int i = 0; i < 40; i++) {
+            try {
+                if (daemon::status(home)) {
+                    std::cout << "axion is running\n";
+                    return;
+                }
+            } catch (const std::exception&) {
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        }
+        std::string log;
+        try {
+            auto all = str(platform::read_file(home / "axion.log"));
+            auto lines = split(trim(all), "\n");
+            log = lines.empty() || lines.back().empty() ? "(empty)" : std::string(lines.back());
+        } catch (const std::exception&) {
+            log = "(none)";
+        }
+        // an empty log means the program never ran its first line: macOS held it (a privacy prompt for the folder
+        // it lives in, such as ~/Desktop, or a first-launch check)
+        fail("axion did not answer within 20 s; launchd keeps restarting it. Last log line ({}): {}\n"
+             "If the log is empty, check for a macOS prompt asking whether axion may access its folder. "
+             "`axiom daemon uninstall` removes it",
+             (home / "axion.log").string(), log);
     } else if (action == "uninstall") {
         std::cout << (platform::service_uninstall(daemon::LABEL) ? "uninstalled" : "not installed") << "\n";
     } else if (action == "key") {
