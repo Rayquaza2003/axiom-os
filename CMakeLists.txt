@@ -100,6 +100,10 @@ foreach(t ${TESTS})
   set_target_properties(test_${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${BIN})
   add_test(NAME ${name} COMMAND test_${name})
 endforeach()
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  add_test(NAME localcode COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/localcode.py --selftest)
+endif()
 
 # app SDK example (native); the SDK is the header sdk/axiom_app.hpp
 add_executable(hello sdk/examples/hello.cpp)

@@ -275,6 +275,56 @@ AXIOM_EMBED_URL=http://localhost:1234 AXIOM_EMBED_MODEL=<embed-model> axiom daem
 - You can change the chat model at any time. Changing the embedding model usually needs a fresh store and a new import.
 - Opening `Axiom.app` again reruns setup and can replace these settings. Rerun your command afterwards.
 
+### Edit code with a local model
+
+`tools/localcode.py` is a small coding harness for [Ollama](https://ollama.com) models. It needs only Python 3.9 or later. Start Ollama in another terminal, with settings that save memory:
+
+```sh
+OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 ollama serve
+```
+
+Then:
+
+```sh
+ollama pull qwen3:4b-instruct                      # the best of the models measured below (about 2.5 GB)
+tools/localcode.py                                 # agent: it finds the code itself
+> The percentile function should return -1.0 when v is empty
+
+tools/localcode.py src/shell/daemon.cpp:23-40      # or show it one file, or a line range of a big one
+> In percentile, return -1.0 when v is empty
+> /ask what does percentile do?
+> /model                                           # list the installed models; /model 2 switches
+> /run cmake --build build -j                      # a failure's output goes with your next message
+> /undo
+```
+
+Without files it works as an agent: the model searches, reads, edits, creates files and runs commands in steps, up to 15 for one request. Name the function or class you mean: the harness looks it up first, so the model does not have to guess. With files (as arguments or with `/add`), the model sees and changes only those, which is more reliable for small models; `/drop` returns to the agent.
+
+Edits stay inside the project. Each one is shown as a diff and written only after you type `y`. The agent's shell commands also wait for your `y`, but once allowed they can do anything you can, so read them. Read that diff: small models sometimes drop or invent code. An edit that breaks Python or JSON syntax, or the brackets of a C-like language, goes back to the model once; if it is still broken, the diff carries a WARNING. Nothing is committed. Switching unloads the previous model, so two never fill the memory together. `/help` lists every command.
+
+It works on any project, not only this one: it edits the git repository you are in, or the current folder when there is none. To run it from anywhere, link it once (`~/.local/bin` must be on your `PATH`):
+
+```sh
+mkdir -p ~/.local/bin && ln -sf "$PWD/tools/localcode.py" ~/.local/bin/localcode
+cd ~/some/other/project
+localcode src/main.py
+```
+
+Measured on an 8 GB M1 with those settings: seven small tasks (four edits, one new function, two questions), at most 60 s each, one run and the default context unless noted:
+
+| Model | Passed | Total time | Memory |
+|---|---|---|---|
+| `qwen3:4b-instruct` | 7 of 7 | 130 s | 3.2 GB |
+| `qwen2.5-coder:3b` (two runs) | 6 of 7 | 103 s and 126 s | 2.3 GB |
+| `qwen2.5:3b-instruct` | 6 of 7 | 174 s | 2.3 GB |
+| `deepseek-coder:6.7b` (`--ctx 4096`) | 3 of 7 | 238 s | 5.2 GB, 12% on the CPU |
+| `deepseek-coder:6.7b` (`--ctx 4096`, `q4_0` cache, 120 s a task) | 2 of 7 | 263 s | 4.5 GB |
+| `qwen3:4b` (always thinks) | 1 of 7 | 359 s | 3.2 GB |
+
+A model without tool support, such as DeepSeek-Coder, still runs: the harness describes the tools to it in words. It answers questions better than it edits.
+
+Models of 3B to 4B manage small, precise edits in one short range; do not expect changes across several files from them.
+
 ## Command reference
 
 | Command | What it does |
@@ -642,6 +692,7 @@ These keep the layer portable to another kernel:
 │   └── engine/             P3: llama.cpp in-process (Metal)
 ├── sdk/                    P6: header-only SDK for app authors, and an example app
 ├── tests/                  gate tests
+├── tools/localcode.py      edit any codebase with a local Ollama model
 └── specs/                  the blueprint
     ├── MASTER.md           index and cross-references; start here
     ├── planes/             P0 to P6
