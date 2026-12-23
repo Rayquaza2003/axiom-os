@@ -828,6 +828,13 @@ Path service_install(const std::string& label, const Path& program, const std::v
         launchctl({"bootout", domain + "/" + label});  // a previous install, if any
     } catch (const Error&) {
     }
+    // bootout returns before a slow service (axion freeing a model) is gone, and bootstrap fails until it is;
+    // launchd kills it after 20 s at the latest
+    for (int i = 0; i < 250; i++) {
+        auto o = run({"/bin/launchctl", "print", domain + "/" + label});
+        if (!o || !o->ok) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
     launchctl({"bootstrap", domain, path.string()});
     return path;
 }
