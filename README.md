@@ -132,6 +132,38 @@ When `axion` is not running, each Axiom process runs its own NRM in-process with
 
 ## Getting started
 
+### Quick start on a MacBook Air (M5 or any Apple Silicon Mac)
+
+No compiler needed. The commands go in the **Terminal** app.
+
+1. **Check macOS.** Open Apple menu → About This Mac. The download needs macOS 27 or later. If yours is older, update in System Settings → General → Software Update, or [build from source](#build-and-test).
+2. **Get the AI models** (recommended, about 2.2 GB). Install [Ollama](https://ollama.com/download), open it once, then run:
+
+   ```sh
+   ollama pull qwen2.5:3b-instruct
+   ollama pull nomic-embed-text
+   ```
+
+   Do this before step 5: a store made without the embedding model cannot switch to it later. If you skip the models, Axiom still works, with keyword-style search and simple extracted summaries.
+3. **Install Axiom.** Download [Axiom-0.1.0.dmg](https://github.com/Rayquaza2003/axiom-os/releases/download/v0.1.0/Axiom-0.1.0.dmg), open it, and drag `Axiom.app` to Applications. Open Axiom. macOS blocks it the first time because it is not notarized: go to **System Settings → Privacy & Security**, click **Open Anyway**, and open it again. A dialog confirms the setup and shows which models it found.
+4. **Make the `axiom` command available**, then check that the service runs:
+
+   ```sh
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+   source ~/.zshrc
+   axiom daemon status
+   ```
+5. **Use it** on a folder of text files (replace `~/Documents/notes` with your own):
+
+   ```sh
+   axiom import ~/Documents/notes
+   axiom ask "what did we decide about pricing"   # lists the matching files
+   axiom ask "summarize pricing"                  # writes a summary from them
+   axiom tui                                      # terminal UI, Esc quits
+   ```
+
+If the dialog in step 3 shows no chat model or `offline` embeddings, finish step 2 and open Axiom again. If you had already imported files without the models, move the old store away first (`mv ~/.axiom ~/.axiom-old`), open Axiom again, and import again.
+
 ### Requirements
 
 - **macOS on Apple Silicon** is the tested platform. Linux runs the core, but its app sandbox (bubblewrap) is untested. `axiom daemon install` and `axiom monitor` are macOS-only.
@@ -220,6 +252,28 @@ axion
   - After `AXIOM_ENGINE_UNLOAD` seconds (default 900), or as soon as macOS reports memory pressure, the model goes too. Its file stays in the OS cache, so reloading costs about 0.7 s more. An idle `axion` uses about 8 MB and no GPU.
 - **Startup:** the first start compiles Metal shaders (about 10 s); later starts take about 2.5 s.
 - **Building without it:** `cmake -S . -B build -DAXIOM_ENGINE=OFF`.
+
+### Use another model
+
+Ollama is only one way to run models. Qwen, Nemotron, Llama, Gemma and others work too, if they fit in memory: on a MacBook Air, start with 3B to 8B models at 4-bit. Pick one of these:
+
+```sh
+# another model downloaded by Ollama
+ollama pull nemotron-mini
+AXIOM_ENGINE_MODEL=ollama:nemotron-mini AXIOM_ENGINE_EMBED=ollama:nomic-embed-text axiom daemon install
+
+# GGUF files, without Ollama
+AXIOM_ENGINE_MODEL=/path/to/chat-model.gguf AXIOM_ENGINE_EMBED=/path/to/embed-model.gguf axiom daemon install
+
+# another local OpenAI-compatible server, such as LM Studio or llama-server (use its port)
+AXIOM_LLM_URL=http://localhost:1234 AXIOM_LLM_MODEL=<chat-model> \
+AXIOM_EMBED_URL=http://localhost:1234 AXIOM_EMBED_MODEL=<embed-model> axiom daemon install
+```
+
+- The first two use the built-in engine, which does not support every model's chat template. If a model fails there, run it in a server and use the third.
+- Axiom sends no API key to a model server, so cloud APIs that need one do not work.
+- You can change the chat model at any time. Changing the embedding model usually needs a fresh store and a new import.
+- Opening `Axiom.app` again reruns setup and can replace these settings. Rerun your command afterwards.
 
 ## Command reference
 
